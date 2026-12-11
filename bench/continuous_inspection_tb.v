@@ -3,6 +3,7 @@ module continuous_inspection_tb;
     reg clk=0, sample_valid=0, revision_valid=0, line_start=0, line_end=0;
     reg quality_clk=0, quality_run=1, quality_valid=0;
     reg [23:0] quality_word=0, saved_header=0;
+    reg [7:0] capture_slot=0;
     integer quality_receive=0, quality_stop=0, next_notice=-1;
     reg [39:0] raw=0;
     reg [15:0] line_key=0, notice_key=0;
@@ -20,12 +21,13 @@ module continuous_inspection_tb;
         quality_receive=quality_receive+1;
         if(quality_receive==1) saved_header=quality_word;
         if(quality_receive==2) begin
-            if(quality_word!==24'h000538) $finish_and_return(8);
+            if(quality_word[15:0]!==16'h0538 || quality_word[23:16]!==capture_slot)
+                $finish_and_return(8);
             notice_at=t;
-            noticed_open=(saved_header==24'h041006 && t-edge_seen<=12);
+            noticed_open=(saved_header==24'h041006 && capture_slot-edge_seen<=12);
         end
         if(quality_receive==4) begin
-            if(quality_word!==24'h000409) $finish_and_return(9);
+            if(quality_word[15:0]!==16'h0409) $finish_and_return(9);
             next_notice=t;
         end
     end
@@ -66,9 +68,10 @@ module continuous_inspection_tb;
         for(i=0;i<3;i=i+1) counts[i]=0;
         fork
         begin
-            repeat(84) @(negedge clk);
-            send_quality(mode==1?24'h041006:24'h031005);
-            send_quality(24'h000538);
+            repeat(mode==1?90:92) @(negedge clk);
+            send_quality(24'h041006);
+            capture_slot=edge_seen+(mode==1?12:13);
+            send_quality({capture_slot,16'h0538});
             if(mode==1)begin
                 quality_run=0;
                 repeat(12) @(negedge clk);
@@ -99,8 +102,8 @@ module continuous_inspection_tb;
            noticed_open!=(mode==1) || read_once>=line3_first || second_read<=line3_first ||
            received_ack<=second_read || next_notice<=line3_first ||
            (mode==1?(link_loss!=0 || quality_stop<11 || quality_stop>12):(link_loss!=44 || quality_stop!=0))) $finish_and_return(5);
-        $display("inspection case=%0d raw_words_per_line=%0d/%0d/%0d seam=%0d correction_arrival=%0d valid_original=%0d first_old=%0d third_line=%0d original_reread=%0d ack=%0d absent_usb=%0d quality_stop=%0d next_quality=%0d",
-            mode,counts[0],counts[1],counts[2],edge_seen,notice_at,noticed_open,
+        $display("inspection case=%0d raw_words_per_line=%0d/%0d/%0d seam=%0d source_capture_slot=%0d sampled_slot=%0d valid_original=%0d first_old=%0d third_line=%0d original_reread=%0d ack=%0d absent_usb=%0d quality_stop=%0d next_quality=%0d",
+            mode,counts[0],counts[1],counts[2],edge_seen,capture_slot,notice_at,noticed_open,
             read_once,line3_first,second_read,received_ack,link_loss,quality_stop,next_notice);
         $finish;
     end
